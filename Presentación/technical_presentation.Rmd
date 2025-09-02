@@ -1,0 +1,114 @@
+---
+title: "Informe técnico: Opiniones y actitudes sociales (CRONOS2 Wave 4)"
+author: "Manel Caro Vicaria"
+date: "`r format(Sys.Date(), '%d de %B de %Y')`"
+output:
+  beamer_presentation:
+    theme: "Madrid"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(rnaturalearth)
+library(countrycode)
+
+# Leer datos
+cron_df <- read_csv("../Datos/CRON2W4e01_clean.csv", show_col_types = FALSE)
+
+# Definir ítems para los índices
+trust_items  <- c("w4q32", "w4q34", "w4q35", "w4q36", "w4q37", "w4q40")
+ideal_items  <- paste0("w4q", 1:15)
+family_items <- paste0("w4q", 16:28)
+mental_items <- paste0("w4q", 47:52)
+
+# Calcular índices
+cron_df <- cron_df %>%
+  mutate(
+    trust_index  = rowMeans(select(., all_of(trust_items)),  na.rm = TRUE),
+    ideal_index  = rowMeans(select(., all_of(ideal_items)),  na.rm = TRUE),
+    family_index = rowMeans(select(., all_of(family_items)), na.rm = TRUE),
+    mental_index = rowMeans(select(., all_of(mental_items)), na.rm = TRUE),
+    cntry_code = countrycode(cntry, origin = "country.name", destination = "iso3c")
+  )
+
+## Resumen global
+summary_table <- cron_df %>%
+  summarise(
+    `Número de encuestados`              = n(),
+    `Índice de desconfianza en políticos` = mean(trust_index,  na.rm = TRUE),
+    `Índice de sociedad ideal`            = mean(ideal_index,  na.rm = TRUE),
+    `Índice de diversidad familiar`       = mean(family_index, na.rm = TRUE),
+    `Índice de bienestar mental`          = mean(mental_index, na.rm = TRUE)
+  )
+
+## Preparar datos para el mapa
+trust_country <- cron_df %>%
+  group_by(cntry_code) %>%
+  summarise(trust_country = mean(trust_index, na.rm = TRUE)) %>%
+  ungroup()
+
+world_sf <- ne_countries(scale = "medium", returnclass = "sf")
+map_df <- left_join(world_sf, trust_country, by = c("iso_a3" = "cntry_code"))
+```
+
+## Introducción
+
+El objetivo de este proyecto fue construir un *dashboard* interactivo para visualizar las opiniones y actitudes sociales de la encuesta **CRONOS2 Wave 4**, realizada en varios países europeos durante 2025. A partir de las preguntas del cuestionario se generaron diferentes índices que resumen la confianza en los políticos, la concepción de una sociedad ideal, las actitudes hacia la diversidad familiar y el bienestar psicológico. En total se analizaron `r nrow(cron_df)` entrevistas válidas.
+
+## Resumen de indicadores
+
+La siguiente tabla resume los indicadores clave obtenidos a partir de las respuestas:
+
+```{r}
+kable(summary_table, digits = 2, align = 'r')
+```
+
+Los resultados muestran que el índice medio de desconfianza en políticos se sitúa en torno a `r round(summary_table[["Índice de desconfianza en políticos"]], 2)`.  
+El índice de sociedad ideal alcanza valores ligeramente superiores (`r round(summary_table[["Índice de sociedad ideal"]], 2)`), mientras que las actitudes hacia la diversidad familiar (`r round(summary_table[["Índice de diversidad familiar"]], 2)`) y el bienestar mental (`r round(summary_table[["Índice de bienestar mental"]], 2)`) presentan valores más moderados.
+
+## Distribución de la desconfianza en políticos por género
+
+```{r fig.width=6, fig.height=4}
+cron_df %>%
+  filter(!is.na(gndr)) %>%
+  ggplot(aes(x = gndr, y = trust_index, fill = gndr)) +
+  geom_violin(trim = FALSE, alpha = 0.6) +
+  geom_boxplot(width = 0.1, outlier.shape = NA, alpha = 0.3) +
+  scale_fill_brewer(palette = "Pastel2") +
+  labs(x = "Género", y = "Índice de desconfianza en políticos",
+       title = "Distribución de la desconfianza en políticos por género") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+Se observa que hombres y mujeres presentan distribuciones similares de desconfianza hacia los políticos, con una media ligeramente superior en los hombres.
+
+## Mapa mundial de la desconfianza media por país
+
+Para visualizar las diferencias geográficas en la desconfianza hacia los políticos se presenta a continuación un mapa mundial en el que cada país se colorea según el valor medio del índice de desconfianza. Los tonos más intensos indican mayor desconfianza.
+
+```{r message=FALSE, warning=FALSE, fig.width=8, fig.height=4}
+library(sf)
+library(viridis)
+
+ggplot(map_df) +
+  geom_sf(aes(fill = trust_country), color = "gray80", size = 0.1) +
+  scale_fill_viridis(name = "Desconfianza media", na.value = "#f0f0f0", option = "C") +
+  theme_void() +
+  labs(title = "Índice medio de desconfianza en políticos por país") +
+  coord_sf(
+    xlim = c(-10, 30),   # de Portugal/Inglaterra hasta Hungría
+    ylim = c(35, 70),    # de España hasta Noruega
+    expand = FALSE
+  )
+```
+
+
+## Conclusiones
+
+El análisis de la encuesta **CRONOS2 Wave 4** muestra niveles moderados de desconfianza hacia la clase política y una visión relativamente positiva de la sociedad ideal. Las actitudes hacia la diversidad familiar y el bienestar mental se sitúan en valores intermedios. Las diferencias por género son pequeñas, aunque los hombres tienden a mostrar una desconfianza algo mayor. Este tipo de análisis permite identificar patrones generales en la opinión pública y su relación con variables sociodemográficas.
+

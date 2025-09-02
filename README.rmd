@@ -1,0 +1,75 @@
+# Proyecto CRONOS2 - Opiniones y Actitudes Sociales
+
+Este repositorio contiene materiales y scripts para el análisis y la presentación de resultados del estudio **CRONOS2 Wave 4**.  
+El objetivo es procesar los datos recogidos en encuestas y generar tanto informes técnicos como visualizaciones interactivas.
+
+## 📂 Estructura del repositorio
+
+La organización de los archivos sigue la siguiente estructura de directorios:
+
+```
+Repositorio
+├── README.md
+├── Datos
+│   ├── Base de datos original
+│   │   └── CRON2W4e01.csv
+│   ├── Código Depuración
+│   │   └── scripts para limpiar los datos (por ejemplo, scripts utilizados en los archivos R Markdown)
+│   └── Base de datos depurada
+│       └── CRON2W4e01_clean.csv
+├── Dashboard
+│   ├── Código
+│   │   └── cron2_dashboard.Rmd
+│   └── HTML
+│       └── dashboard.html (generado tras compilar el Rmd)
+├── Informe
+│   ├── Código
+│   │   └── technical_report.Rmd
+│   └── PDF
+│       └── technical_report.pdf (generado tras compilar el Rmd)
+└── Presentación
+    ├── Código
+    │   └── technical_presentation.Rmd
+    └── PDF, HTML o similar
+        └── presentación generada (por ejemplo, `technical_presentation.html` o `technical_presentation.pdf`)
+```
+
+## 🚀 Requisitos
+
+Para ejecutar los archivos `.Rmd` se necesita:
+
+- [R](https://cran.r-project.org/) (>= 4.0)
+- [RStudio](https://posit.co/download/rstudio/) (recomendado)
+- Paquetes de R utilizados (instalables desde CRAN):
+  - `tidyverse`
+  - `knitr`
+  - `ggplot2`
+  - `readr`
+  - `dplyr`
+  - `rmarkdown`
+  - Otros paquetes que puedan estar especificados dentro de los propios `.Rmd`.
+
+## ⚙️ Instrucciones de uso
+
+1. Clonar o descargar el repositorio:
+   ```bash
+   git clone https://github.com/usuario/cron2_project.git
+   ```
+2. Ubicar los archivos dentro de las carpetas correspondientes según la estructura descrita arriba.
+3. Abrir el archivo `.Rmd` deseado en RStudio.
+4. Ejecutar **Knit** para compilar el documento al formato deseado (PDF, HTML o Word).
+5. Asegurarse de que los archivos de datos (`CRON2W4e01.csv` o `CRON2W4e01_clean.csv`) se encuentren en la carpeta `Datos` en la ubicación indicada.
+
+## 📊 Resultados esperados
+
+- **Informe técnico**: documento con la metodología, análisis y conclusiones.
+- **Presentación**: material para exposición de resultados clave.
+- **Dashboard**: visualizaciones interactivas para explorar los datos.
+
+---
+
+## 👤 Autor
+
+Proyecto desarrollado por **Manel Caro Vicaria** en el marco del análisis de la encuesta **CRONOS2 Wave 4**.
+
+---

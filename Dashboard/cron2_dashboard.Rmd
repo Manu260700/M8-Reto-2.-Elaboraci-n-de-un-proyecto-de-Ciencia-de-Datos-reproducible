@@ -1,0 +1,473 @@
+---
+title: "Dashboard de opiniones y actitudes (CRONOS2 Wave 4)"
+author: "Manel Caro Vicaria"
+date: "`r format(Sys.Date(), '%d de %B de %Y')`"
+output:
+  flexdashboard::flex_dashboard:
+    orientation: rows
+    theme: flatly
+runtime: shiny
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(flexdashboard)
+library(leaflet)
+library(sf)
+library(rnaturalearth)
+library(countrycode)
+
+# Leer datos depurados
+data_path <- "../Datos/CRON2W4e01_clean.csv"
+cron_df <- read_csv(data_path, show_col_types = FALSE)
+
+# Índices
+trust_items  <- c("w4q32","w4q34","w4q35","w4q36","w4q37","w4q40")
+ideal_items  <- paste0("w4q",1:15)
+family_items <- paste0("w4q",16:28)
+mental_items <- paste0("w4q",47:52)
+
+cron_df <- cron_df %>%
+  mutate(trust_index = rowMeans(select(.,all_of(trust_items)), na.rm=TRUE),
+         ideal_index = rowMeans(select(.,all_of(ideal_items)), na.rm=TRUE),
+         family_index = rowMeans(select(.,all_of(family_items)), na.rm=TRUE),
+         mental_index = rowMeans(select(.,all_of(mental_items)), na.rm=TRUE),
+         cntry_code = countrycode(cntry, origin="country.name", destination="iso2c"))
+
+# Mapas base
+world_sf  <- ne_countries(scale="medium", returnclass="sf")
+europe_sf <- world_sf %>%
+  filter(continent == "Europe") %>%
+  select(iso_a2, geometry, name_long)
+
+# Etiquetas descriptivas de sociedad ideal
+ideal_labels <- c(
+  w4q1  = "Erradicar la pobreza",     w4q2  = "Facilitar la vida a las familias",
+  w4q3  = "Reforzar valores religiosos", w4q4  = "Aceptar inmigrantes",
+  w4q5  = "Vidas saludables y largas", w4q6  = "Vivir en libertad",
+  w4q7  = "Tener un ejército fuerte",   w4q8  = "Luchar contra la desigualdad",
+  w4q9  = "Educación de calidad",       w4q10 = "Prosperidad económica",
+  w4q11 = "Aumentar la natalidad",      w4q12 = "Fomentar la confianza",
+  w4q13 = "Proteger los derechos humanos", w4q14 = "Democracia bien funcionante",
+  w4q15 = "Fortalecer los lazos sociales"
+)
+
+# Etiquetas de diversidad familiar
+family_labels <- c(
+  w4q16 = "Niños con solo madre",  w4q17 = "Niños con solo padre",
+  w4q18 = "Niños con padre y madrastra", w4q19 = "Niños con madre y padrastro",
+  w4q20 = "Niños con madres lesbianas", w4q21 = "Niños con padres gais",
+  w4q22 = "¿Cuál es la mejor opción para los niños?", w4q23 = "Adopción por mujeres solteras",
+  w4q24 = "Adopción por hombres solteros", w4q25 = "Madre no biológica en pareja lesbiana es padre legal",
+  w4q26 = "Padre no biológico en pareja gay es padre legal", w4q27 = "Derechos del padrastro frente al padre biológico",
+  w4q28 = "Derechos del padrastro frente a la madre"
+)
+
+```
+
+```{r}
+# Expresión reactiva que filtra el dataset por país
+filtered_df <- reactive({
+  req(input$country)
+  if (length(input$country) == 0 || "TODOS" %in% input$country) {
+    cron_df
+  } else {
+    dplyr::filter(cron_df, cntry %in% input$country)
+  }
+})
+
+```
+
+```{r}
+selectInput(
+  inputId  = "country",
+  label    = "Selecciona un país",
+  choices  = c("TODOS", sort(unique(cron_df$cntry))),
+  selected = "TODOS",
+  width    = "200px"
+)
+
+```
+
+Confianza en políticos
+====
+
+Row
+----------------------
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  row_count <- nrow(filtered_df())
+  valueBox(value = format(row_count, big.mark=","), caption = "Número de encuestados", icon = "fa-users", color = "primary")
+})
+
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_trust <- mean(filtered_df()$trust_index, na.rm = TRUE)
+  valueBox(value = round(avg_trust, 2), caption = "Índice de desconfianza medio", icon = "fa-thumbs-down", color = "danger")
+})
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_mental <- mean(filtered_df()$mental_index, na.rm = TRUE)
+  valueBox(value = round(avg_mental, 2), caption = "Índice de bienestar mental", icon = "fa-heart", color = "info")
+})
+```
+
+Row 
+----------------------
+### Confianza por género (Medido por grado de desconfianza)
+
+```{r, echo=FALSE}
+renderPlot({
+  filtered_df() %>%
+    filter(!is.na(gndr)) %>%
+    ggplot(aes(x=gndr, y=trust_index, fill=gndr)) +
+    geom_violin(trim=FALSE, alpha=0.6) +
+    geom_boxplot(width=0.1, outlier.shape=NA, alpha=0.3) +
+    scale_fill_brewer(palette="Pastel2") +
+    labs(x="Género", y="Índice de desconfianza",
+         title="Distribución de la confianza en políticos por género") +
+    theme_minimal() +
+    theme(legend.position="none")
+})
+```
+
+
+### Confianza en políticos por país (Medido por grado de desconfianza)
+
+```{r}
+
+renderLeaflet({
+  trust_country <- filtered_df() %>%
+    group_by(cntry, cntry_code) %>%
+    summarise(trust_country = mean(trust_index, na.rm=TRUE)) %>%
+    ungroup()
+  europe_trust <- europe_sf %>% left_join(trust_country, by = c("iso_a2" = "cntry_code"))
+  pal_trust <- colorNumeric("YlOrRd", domain = europe_trust$trust_country, na.color="#f5f5f5")
+  leaflet(europe_trust) %>%
+    addTiles() %>%
+    setView(lng = 10, lat = 50, zoom = 4) %>%   # ⬅️ centra y ajusta zoom
+    addPolygons(fillColor = ~pal_trust(trust_country), weight=0.5, color="white",
+                fillOpacity=0.8, smoothFactor=0.2,
+                highlightOptions = highlightOptions(weight=2, color="black", fillOpacity=1, bringToFront=TRUE),
+                label = ~paste(name_long, "<br>Media confianza:", round(trust_country, 2)),
+                labelOptions = labelOptions(direction="auto")) %>%
+    addLegend(
+      pal = pal_trust,
+      values = europe_trust$trust_country[!is.na(europe_trust$trust_country)],
+      position = "bottomright",
+      title = "Desconfianza media"
+    )
+})
+```
+
+
+Confianza en políticos según demografía
+====
+
+
+Row 
+----------------------
+### Confianza por decil de ingresos (Medido por grado de desconfianza)
+
+```{r, echo=FALSE}
+renderPlot({
+  df <- filtered_df() %>%
+    mutate(hinctnta = factor(hinctnta, levels = sort(unique(hinctnta)))) # ordinal 1–10
+
+  ggplot(df, aes(x = hinctnta, y = trust_index, fill = hinctnta)) +
+    geom_violin(trim = FALSE, alpha = 0.6) +
+    geom_boxplot(width = 0.12, outlier.shape = NA, alpha = 0.35) +
+    labs(x = "Decil de ingresos (hogar)", y = "Índice de desconfianza en políticos",
+         title = "Desconfianza por decil de ingresos") +
+    theme_minimal() + theme(legend.position = "none")
+})
+```
+
+### Confianza en políticos por actividad principal (Medido por grado de desconfianza)
+
+```{r}
+
+renderPlot({
+  filtered_df() %>%
+    filter(!is.na(mnactic)) %>%
+    group_by(mnactic) %>%
+    summarise(mean_trust = mean(trust_index, na.rm = TRUE),
+              n = n()) %>%
+    arrange(mean_trust) %>%
+    ggplot(aes(x = reorder(mnactic, mean_trust), y = mean_trust, fill = mnactic)) +
+    geom_col() +
+    coord_flip() +
+    labs(x = "Actividad principal",
+         y = "Índice medio de desconfianza en políticos",
+         title = "Desconfianza media según actividad principal") +
+    theme_minimal() +
+    theme(legend.position = "none")
+})
+```
+
+
+Row
+----------------------
+
+
+### Confianza en políticos por nivel educativo (Medido por grado de desconfianza)
+
+```{r}
+
+renderPlot({
+  # Si quieres un orden lógico del ISCED, ajusta el vector levels según tu codebook
+  isced_levels <- sort(unique(filtered_df()$eisced))
+  df <- filtered_df() %>%
+    mutate(eisced = factor(eisced, levels = isced_levels))
+
+  ggplot(df, aes(x = eisced, y = trust_index, fill = eisced)) +
+    geom_violin(trim = FALSE, alpha = 0.6) +
+    geom_boxplot(width = 0.12, outlier.shape = NA, alpha = 0.35) +
+    labs(x = "Nivel educativo (ISCED)", y = "Índice de desconfianza en políticos",
+         title = "Desconfianza por nivel educativo") +
+    theme_minimal() + theme(legend.position = "none")
+})
+```
+
+
+
+
+Valores de sociedad ideal
+====
+
+Row
+----------------------
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  row_count <- nrow(filtered_df())
+  valueBox(value = format(row_count, big.mark=","), caption = "Número de encuestados", icon = "fa-users", color = "primary")
+})
+
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_trust <- mean(filtered_df()$trust_index, na.rm = TRUE)
+  valueBox(value = round(avg_trust, 2), caption = "Índice de desconfianza medio", icon = "fa-thumbs-down", color = "danger")
+})
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_mental <- mean(filtered_df()$mental_index, na.rm = TRUE)
+  valueBox(value = round(avg_mental, 2), caption = "Índice de bienestar mental", icon = "fa-heart", color = "info")
+})
+```
+
+Row {data-width=450}
+----------------------
+
+### Promedio por ítem (Medido por grado de importancia)
+
+```{r}
+renderPlot({
+  filtered_ideal_means <- filtered_df() %>%
+    summarise(across(all_of(ideal_items), ~ mean(.x, na.rm=TRUE))) %>%
+    pivot_longer(cols=everything(), names_to="item", values_to="mean") %>%
+    mutate(item = factor(item, levels=ideal_items),
+           desc = ideal_labels[as.character(item)])
+  ggplot(filtered_ideal_means, aes(x=desc, y=mean)) +
+    geom_col(fill="steelblue") +
+    coord_flip() +
+    labs(x="Dimensión", y="Media de la importancia",
+         title="Valor medio asignado a cada dimensión de una sociedad ideal") +
+    theme_minimal()
+})
+```
+
+
+### Índice de sociedad ideal por género
+
+```{r}
+renderPlot({
+  filtered_df() %>%
+    filter(!is.na(gndr)) %>%
+    ggplot(aes(x=gndr, y=ideal_index, fill=gndr)) +
+    geom_violin(trim=FALSE, alpha=0.6) +
+    geom_boxplot(width=0.1, outlier.shape=NA, alpha=0.3) +
+    scale_fill_brewer(palette="Pastel2") +
+    labs(x="Género", y="Índice de importancia de los elementos de sociedad ideal",
+         title="Distribución del índice de sociedad ideal por género") +
+    theme_minimal() +
+    theme(legend.position="none")
+})
+```
+
+Actitudes hacia la diversidad familiar
+====
+
+Row
+----------------------
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  row_count <- nrow(filtered_df())
+  valueBox(value = format(row_count, big.mark=","), caption = "Número de encuestados", icon = "fa-users", color = "primary")
+})
+
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_trust <- mean(filtered_df()$trust_index, na.rm = TRUE)
+  valueBox(value = round(avg_trust, 2), caption = "Índice de desconfianza medio", icon = "fa-thumbs-down", color = "danger")
+})
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_mental <- mean(filtered_df()$mental_index, na.rm = TRUE)
+  valueBox(value = round(avg_mental, 2), caption = "Índice de bienestar mental", icon = "fa-heart", color = "info")
+})
+```
+
+Row {data-width=450}
+----------------------
+
+### Promedio por ítem
+
+```{r}
+renderPlot({
+  filtered_family_means <- filtered_df() %>%
+    summarise(across(all_of(family_items), ~ mean(.x, na.rm=TRUE))) %>%
+    pivot_longer(cols=everything(), names_to="item", values_to="mean") %>%
+    mutate(item = factor(item, levels=family_items),
+           desc = family_labels[as.character(item)])
+  ggplot(filtered_family_means, aes(x=desc, y=mean)) +
+    geom_col(fill="purple") +
+    coord_flip() +
+    labs(x="Pregunta", y="Media",
+         title="Valor medio asignado a cada pregunta sobre diversidad familiar") +
+    theme_minimal()
+})
+```
+
+
+### Índice de diversidad familiar por género
+
+```{r}
+renderPlot({
+  filtered_df() %>%
+    filter(!is.na(gndr)) %>%
+    ggplot(aes(x=gndr, y=family_index, fill=gndr)) +
+    geom_violin(trim=FALSE, alpha=0.6) +
+    geom_boxplot(width=0.1, outlier.shape=NA, alpha=0.3) +
+    scale_fill_brewer(palette="Pastel2") +
+    labs(x="Género", y="Índice de diversidad familiar",
+         title="Distribución del índice de diversidad familiar por género") +
+    theme_minimal() +
+    theme(legend.position="none")
+})
+```
+
+Estado emocional y bienestar
+====
+
+Row
+----------------------
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  row_count <- nrow(filtered_df())
+  valueBox(value = format(row_count, big.mark=","), caption = "Número de encuestados", icon = "fa-users", color = "primary")
+})
+
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_trust <- mean(filtered_df()$trust_index, na.rm = TRUE)
+  valueBox(value = round(avg_trust, 2), caption = "Índice de desconfianza medio", icon = "fa-thumbs-down", color = "danger")
+})
+```
+
+### Indicadores generales
+
+```{r}
+renderValueBox({
+  avg_mental <- mean(filtered_df()$mental_index, na.rm = TRUE)
+  valueBox(value = round(avg_mental, 2), caption = "Índice de bienestar mental", icon = "fa-heart", color = "info")
+})
+```
+
+Row {data-width=450}
+----------------------
+
+### Malestar psicológico por país (Medido por malestar y ansiedad)
+
+```{r}
+renderLeaflet({
+  mental_country <- filtered_df() %>%
+    group_by(cntry, cntry_code) %>%
+    summarise(mean_mental = mean(mental_index, na.rm=TRUE)) %>%
+    ungroup()
+  europe_mental <- europe_sf %>% left_join(mental_country, by=c("iso_a2"="cntry_code"))
+  pal_mental <- colorNumeric("BuGn", domain=europe_mental$mean_mental, na.color="#f5f5f5")
+  leaflet(europe_mental) %>%
+    addTiles() %>%
+    setView(lng = 10, lat = 50, zoom = 4) %>%   # ⬅️ centra y ajusta zoom
+    addPolygons(fillColor=~pal_mental(mean_mental), weight=0.5, color="white",
+                fillOpacity=0.8, smoothFactor=0.2,
+                highlightOptions=highlightOptions(weight=2, color="black",
+                                                 fillOpacity=1, bringToFront=TRUE),
+                label=~paste(name_long, "<br>Media bienestar mental:", round(mean_mental,2)),
+                labelOptions=labelOptions(direction="auto")) %>%
+    addLegend(pal=pal_mental, values=europe_mental$mean_mental[!is.na(europe_mental$mean_mental)],
+              position="bottomright", title="Malestar y ansiedad medios")
+})
+```
+
+
+### Índice de malestar psicológico por género
+
+```{r}
+renderPlot({
+  filtered_df() %>%
+    filter(!is.na(gndr)) %>%
+    ggplot(aes(x=gndr, y=mental_index, fill=gndr)) +
+    geom_violin(trim=FALSE, alpha=0.6) +
+    geom_boxplot(width=0.1, outlier.shape=NA, alpha=0.3) +
+    scale_fill_brewer(palette="Pastel2") +
+    labs(x="Género", y="Índice de malestar psicológico",
+         title="Distribución del índice de bienestar mental por género") +
+    theme_minimal() +
+    theme(legend.position="none")
+})
+```

@@ -1,0 +1,126 @@
+---
+title: "Informe técnico: Opiniones y actitudes sociales (CRONOS2 Wave 4)"
+author: "Manel Caro Vicaria"
+date: "`r format(Sys.Date(), '%d de %B de %Y')`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(readr)
+library(dplyr)
+library(knitr)
+library(ggplot2)
+
+# Cargar la base de datos depurada
+cron_df <- read_csv("../Datos/CRON2W4e01_clean.csv", show_col_types = FALSE)
+
+# Definir grupos de ítems para construir los índices
+trust_items  <- c("w4q32","w4q34","w4q35","w4q36","w4q37","w4q40")
+ideal_items  <- paste0("w4q", 1:15)
+family_items <- paste0("w4q", 16:28)
+mental_items <- paste0("w4q", 47:52)
+
+# Calcular los índices compuestos
+cron_df <- cron_df %>%
+  mutate(
+    trust_index  = rowMeans(select(., all_of(trust_items)),  na.rm = TRUE),
+    ideal_index  = rowMeans(select(., all_of(ideal_items)),  na.rm = TRUE),
+    family_index = rowMeans(select(., all_of(family_items)), na.rm = TRUE),
+    mental_index = rowMeans(select(., all_of(mental_items)), na.rm = TRUE)
+  )
+```
+
+## Introducción
+
+Este informe técnico resume los principales hallazgos extraídos de la base de datos **CRONOS2 Wave 4**, un estudio de opinión pública realizado en varios países europeos en 2025.  
+El objetivo del proyecto era construir un *dashboard* interactivo que permitiera visualizar las opiniones y actitudes sociales y analizar la relación entre variables sociodemográficas y distintas dimensiones de la vida social, tales como la confianza en los políticos, la concepción de una sociedad ideal, las actitudes hacia la diversidad familiar y el bienestar psicológico.  
+
+En total se analizaron `r nrow(cron_df)` entrevistas válidas.  
+Para sintetizar la información se construyeron varios índices compuestos mediante la media de una serie de preguntas específicas:
+
+- **Índice de desconfianza en políticos**, basado en las preguntas w4q32, w4q34, w4q35, w4q36, w4q37 y w4q40.  
+- **Índice de sociedad ideal**, calculado a partir de los ítems w4q1 a w4q15.  
+- **Índice de diversidad familiar**, basado en los ítems w4q16 a w4q28.  
+- **Índice de bienestar mental**, construido con las preguntas w4q47 a w4q52.  
+
+En las secciones siguientes se presentan un resumen de los indicadores clave y un análisis gráfico de las principales relaciones observadas.
+
+## Resumen de indicadores
+
+```{r}
+# Calcular resumen de los indicadores principales
+summary_table <- cron_df %>%
+  summarise(
+    `Número de encuestados`              = n(),
+    `Índice de desconfianza en políticos` = mean(trust_index,  na.rm = TRUE),
+    `Índice de sociedad ideal`            = mean(ideal_index,  na.rm = TRUE),
+    `Índice de diversidad familiar`       = mean(family_index, na.rm = TRUE),
+    `Índice de bienestar mental`          = mean(mental_index, na.rm = TRUE)
+  )
+
+# Mostrar la tabla con dos decimales
+kable(summary_table, digits = 2, align = 'r')
+```
+
+El **número total de entrevistados** asciende a `r summary_table[["Número de encuestados"]]`.
+En términos generales, el índice de desconfianza en políticos se sitúa en torno a `r round(summary_table[["Índice de desconfianza en políticos"]], 2)` puntos, mientras que la valoración de la importancia de los distintos elementos que componen una sociedad ideal es algo más elevada, con una media de `r round(summary_table[["Índice de sociedad ideal"]], 2)`.
+Las actitudes hacia la diversidad familiar, midiendo el apoyo con un índice de (`r round(summary_table[["Índice de diversidad familiar"]], 2)`) y el bienestar psicológico (`r round(summary_table[["Índice de bienestar mental"]], 2)`) muestran valores más moderados.
+
+## Distribución de la desconfianza en políticos por género
+
+La figura siguiente ilustra la distribución del índice de desconfianza en políticos en función del género.  
+Los valores más altos indican mayor desconfianza hacia los políticos.
+
+```{r fig.width=6, fig.height=4}
+cron_df %>%
+  filter(!is.na(gndr)) %>%
+  ggplot(aes(x = gndr, y = trust_index, fill = gndr)) +
+  geom_violin(trim = FALSE, alpha = 0.6) +
+  geom_boxplot(width = 0.1, outlier.shape = NA, alpha = 0.3) +
+  scale_fill_brewer(palette = "Pastel2") +
+  labs(
+    x = "Género",
+    y = "Índice de desconfianza en políticos",
+    title = "Distribución de la desconfianza en políticos por género"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+Se observa que la distribución del índice es muy similar entre hombres y mujeres, con ligeras variaciones.  
+El valor medio de desconfianza es ligeramente más alto en los hombres que en las mujeres, aunque la diferencia es pequeña (`r round(mean(cron_df$trust_index[cron_df$gndr == 'Hombre'], na.rm = TRUE), 2)` frente a `r round(mean(cron_df$trust_index[cron_df$gndr == 'Mujer'], na.rm = TRUE), 2)`).  
+
+
+
+## Conclusiones
+
+Los resultados del dashboard permiten identificar patrones generales en las actitudes sociales.  
+La desconfianza hacia los políticos presenta niveles moderados y se distribuye de manera similar por género, aunque se aprecia mayor desconfianza entre los hogares de menor renta:
+
+```{r fig.width=6, fig.height=4}
+# Definir el orden correcto de los deciles
+decil_levels <- c("1er décil", "2º décil", "3er décil", "4º décil", 
+                  "5º décil", "6º décil", "7º décil", "8º décil", 
+                  "9º décil", "10º décil")
+
+cron_df %>% 
+  mutate(hinctnta = factor(hinctnta, levels = decil_levels)) %>%
+  ggplot(aes(x = hinctnta, y = trust_index, fill = hinctnta)) +
+  geom_violin(trim = FALSE, alpha = 0.6) +
+  geom_boxplot(width = 0.12, outlier.shape = NA, alpha = 0.35) +
+  labs(
+    x = "Decil de ingresos (hogar)",
+    y = "Índice de desconfianza en políticos",
+    title = "Distribución de la desconfianza por decil de ingresos"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+
+
+La concepción de una sociedad ideal obtiene valores algo más altos, lo que sugiere necesidad y sensación de lejanía con respecto a los valores  de una sociedad ideal.  
+Las actitudes hacia la diversidad familiar y el bienestar mental presentan valores moderados, con ligeras diferencias según variables demográficas como el género o el país.  
+
+Este breve informe sirve como punto de partida para profundizar en el estudio de la opinión pública y su relación con factores sociodemográficos en Europa.
